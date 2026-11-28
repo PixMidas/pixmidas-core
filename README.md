@@ -94,7 +94,7 @@ The browser check builds a PDF containing a secret line, redacts it, and asserts
 
 ## Status
 
-Version 0.1. The PixMidas site currently contains its own copy of this logic; moving the site to import this package is on the roadmap. Not yet included: the PDF compressor and the HEIC decoder wrapper.
+Version 0.1. pixmidas.com runs this package (v0.1.0) for the EXIF remover, the document redactor and the HEIC to JPG GPS guard, so the code above is the code the site serves. Not yet included: the PDF compressor and the HEIC decoder wrapper.
 
 ## Licence
 

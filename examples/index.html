@@ -1,1 +1,76 @@
-placeholder
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>pixmidas-core demo</title>
+  <style>
+    body { font: 15px/1.5 system-ui, sans-serif; max-width: 720px; margin: 40px auto; padding: 0 16px; }
+    section { border: 1px solid #ddd; border-radius: 10px; padding: 16px; margin: 16px 0; }
+    output { display: block; margin-top: 8px; white-space: pre-wrap; color: #333; }
+  </style>
+</head>
+<body>
+  <h1>pixmidas-core demo</h1>
+  <p>Everything below runs in this page. Open your browser's network tab: no file is sent anywhere.
+     Serve the repository root with any static server (for example <code>npx serve .</code>) after
+     <code>npm install</code>, then open <code>/examples/</code>.</p>
+
+  <section>
+    <h2>1. Strip photo metadata</h2>
+    <input id="photo" type="file" accept="image/jpeg,image/png,image/webp">
+    <output id="photo-out"></output>
+  </section>
+
+  <section>
+    <h2>2. Redact a PDF (box over the top 15% of every page)</h2>
+    <input id="pdf" type="file" accept="application/pdf">
+    <label><input id="wm" type="checkbox" checked> add a repeated watermark</label>
+    <output id="pdf-out"></output>
+  </section>
+
+  <script type="module">
+    import { hasMetadata, stripImageMetadata, redactPdf, drawWatermark } from '../src/index.js';
+    import * as pdfjsLib from '../node_modules/pdfjs-dist/build/pdf.min.mjs';
+    import * as pdfLib from '../node_modules/pdf-lib/dist/pdf-lib.esm.min.js';
+    pdfjsLib.GlobalWorkerOptions.workerSrc = '../node_modules/pdfjs-dist/build/pdf.worker.min.mjs';
+
+    const save = (blob, name) => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    };
+
+    document.getElementById('photo').onchange = async (e) => {
+      const file = e.target.files[0];
+      const out = document.getElementById('photo-out');
+      const before = hasMetadata(new Uint8Array(await file.arrayBuffer()), file.type);
+      const clean = await stripImageMetadata(file);
+      const after = hasMetadata(new Uint8Array(await clean.arrayBuffer()), clean.type);
+      out.textContent = `metadata before: ${before}, after: ${after} (${file.size} -> ${clean.size} bytes)`;
+      save(clean, 'clean-' + file.name);
+    };
+
+    document.getElementById('pdf').onchange = async (e) => {
+      const file = e.target.files[0];
+      const out = document.getElementById('pdf-out');
+      const data = new Uint8Array(await file.arrayBuffer());
+      const doc = await pdfjsLib.getDocument({ data: data.slice() }).promise;
+      const annotations = {};
+      for (let i = 0; i < doc.numPages; i++) {
+        const vp = (await doc.getPage(i + 1)).getViewport({ scale: 2 });
+        annotations[i] = [{ type: 'redact', x: 0, y: 0, w: vp.width, h: vp.height * 0.15 }];
+      }
+      const wm = document.getElementById('wm').checked;
+      const bytes = await redactPdf({
+        pdfjsLib, pdfLib, data, annotations,
+        after: wm ? (ctx, w, h) => drawWatermark(ctx, 'Shared copy, ' + new Date().toISOString().slice(0, 10), w, h) : undefined,
+      });
+      out.textContent = `done: ${doc.numPages} page(s), ${bytes.length} bytes, no text layer`;
+      save(new Blob([bytes], { type: 'application/pdf' }), file.name.replace(/\.pdf$/i, '') + '-redacted.pdf');
+    };
+  </script>
+</body>
+</html>

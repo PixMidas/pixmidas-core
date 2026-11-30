@@ -1,11 +1,14 @@
 # pixmidas-core
 
+[![test](https://github.com/PixMidas/pixmidas-core/actions/workflows/test.yml/badge.svg)](https://github.com/PixMidas/pixmidas-core/actions/workflows/test.yml)
+
 Photo and document privacy that runs in the browser. Your files are never uploaded.
 
 - **Strip photo metadata**: GPS location, camera, date, XMP and text chunks, by redrawing the image.
 - **Erase GPS from EXIF** while keeping date and camera details, on raw bytes.
 - **Redact PDFs so the text cannot be recovered**: pages are flattened to pixels with the boxes burned in, and a new PDF is written.
 - **Watermark document copies**, for example "Sent to X on DATE, for Y only", with text that always fits the page.
+- **Fit a photo under a size limit** ("JPEG, max 200 KB") without ever going over it, or grow one up to a minimum size.
 
 This is the processing code behind the privacy tools on [PixMidas](https://www.pixmidas.com): the [EXIF remover](https://www.pixmidas.com/tools/exif-remover/), the [document redactor](https://www.pixmidas.com/tools/document-redactor/) and the HEIC to JPG converter's GPS guard. We publish it so anyone can check what happens to a file, instead of taking our word for it.
 
@@ -17,10 +20,10 @@ Most "free online" tools upload your file to a server to process it. For an ID c
 
 ## Install
 
-Not on npm yet. Copy `src/` or install from Git:
+Not on npm yet. Install a tagged release from GitHub, or copy `src/`:
 
 ```sh
-npm install github:PixMidas/pixmidas-core
+npm install github:PixMidas/pixmidas-core#v1.0.0
 ```
 
 ## Usage
@@ -66,6 +69,26 @@ const bytes = await redactPdf({
 
 Use `type: 'redact'` (solid black) for anything sensitive. `blur` and `pixelate` exist for faces and backgrounds; a light blur over short text such as a number can sometimes be guessed.
 
+### Fit a photo under a size limit (browser)
+
+```js
+import { compressImageToSize, growImageToSize } from 'pixmidas-core';
+
+const r = await compressImageToSize(file, 200 * 1024);   // "JPEG, at most 200 KB"
+if (r.reached) upload(r.blob);                           // r.blob.size <= 204800, always
+else console.log('smallest possible:', r.blob.size);      // the limit is out of reach
+
+// Many forms also check the dimensions, so a smaller pixel size is opt-in:
+await compressImageToSize(file, 50 * 1024, { allowResize: true });
+
+// Some forms set a minimum too ("between 20 and 50 KB"):
+const g = await growImageToSize(smallFile, 50 * 1024);   // null if it cannot grow
+```
+
+A limit is a ceiling, not a target: a form that allows 200 KB rejects 201 KB. So the search keeps the largest result at or under the limit (the best quality that fits) and never returns one above it. JPEG and WebP lower the encoder quality first; PNG has no quality setting, so it needs `allowResize` (or `type: 'image/jpeg'`). `growImageToSize` adds real image data only: a higher quality first, then a larger pixel size (at most 4x and 8000 px). Outputs are redrawn from pixels, so they carry no metadata. Some sites count 1 KB as 1,000 bytes: aim about 10% under the stated limit when in doubt.
+
+`searchQuality(encode, maxBytes)` and `searchScale(encode, maxBytes, { min, max })` are the pure search steps behind these functions. They work in any runtime with any encoder that returns an object with a `size`.
+
 ### Watermark a canvas
 
 ```js
@@ -82,11 +105,11 @@ See [THREAT-MODEL.md](THREAT-MODEL.md). In short: it keeps your file off third-p
 ## Tests
 
 ```sh
-npm test                 # 17 unit tests, pure functions, Node 18+
-npm run check:browser    # end-to-end in Chromium (needs npm install and Playwright)
+npm test                 # 25 unit tests, pure functions, Node 20+
+npm run check:browser    # 16 end-to-end checks in Chromium (needs npm install and Playwright)
 ```
 
-The browser check builds a PDF containing a secret line, redacts it, and asserts the output has no text layer at all, keeps the page size, and is black in the redacted area. It also checks that a photo with EXIF comes out with none.
+The browser check builds a PDF containing a secret line, redacts it, and asserts the output has no text layer at all, keeps the page size, and is black in the redacted area. It checks that a photo with EXIF comes out with none, and that size limits hold on the browser's real JPEG and PNG encoders (including the cases that cannot be reached). Both run on every push in GitHub Actions.
 
 ## Demo
 
@@ -94,7 +117,11 @@ The browser check builds a PDF containing a secret line, redacts it, and asserts
 
 ## Status
 
-Version 0.1. pixmidas.com runs this package (v0.1.0) for the EXIF remover, the document redactor and the HEIC to JPG GPS guard, so the code above is the code the site serves. Not yet included: the PDF compressor and the HEIC decoder wrapper.
+Version 1.0. The public API (everything exported from `pixmidas-core` and the subpaths in `package.json`) follows [semantic versioning](https://semver.org): no breaking change without a new major version. See [CHANGELOG.md](CHANGELOG.md).
+
+pixmidas.com runs this package for the EXIF remover, the document redactor and the HEIC to JPG GPS guard, so that code is the code the site serves. The size-limit functions are extracted from the PixMidas image compressor; the site will import them from here in a later update. Not yet included: the PDF compressor and the HEIC decoder wrapper.
+
+Bug reports and questions: [GitHub issues](https://github.com/PixMidas/pixmidas-core/issues). Security problems: see [SECURITY.md](SECURITY.md).
 
 ## Licence
 

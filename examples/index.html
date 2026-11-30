@@ -23,14 +23,22 @@
   </section>
 
   <section>
-    <h2>2. Redact a PDF (box over the top 15% of every page)</h2>
+    <h2>2. Fit a photo under a size limit</h2>
+    <input id="fit" type="file" accept="image/jpeg,image/png,image/webp">
+    <label>limit <input id="fit-kb" type="number" value="200" min="1" style="width:6em"> KB</label>
+    <label><input id="fit-resize" type="checkbox"> allow smaller pixel size</label>
+    <output id="fit-out"></output>
+  </section>
+
+  <section>
+    <h2>3. Redact a PDF (box over the top 15% of every page)</h2>
     <input id="pdf" type="file" accept="application/pdf">
     <label><input id="wm" type="checkbox" checked> add a repeated watermark</label>
     <output id="pdf-out"></output>
   </section>
 
   <script type="module">
-    import { hasMetadata, stripImageMetadata, redactPdf, drawWatermark } from '../src/index.js';
+    import { hasMetadata, stripImageMetadata, compressImageToSize, redactPdf, drawWatermark } from '../src/index.js';
     import * as pdfjsLib from '../node_modules/pdfjs-dist/build/pdf.min.mjs';
     import * as pdfLib from '../node_modules/pdf-lib/dist/pdf-lib.esm.min.js';
     pdfjsLib.GlobalWorkerOptions.workerSrc = '../node_modules/pdfjs-dist/build/pdf.worker.min.mjs';
@@ -51,6 +59,18 @@
       const after = hasMetadata(new Uint8Array(await clean.arrayBuffer()), clean.type);
       out.textContent = `metadata before: ${before}, after: ${after} (${file.size} -> ${clean.size} bytes)`;
       save(clean, 'clean-' + file.name);
+    };
+
+    document.getElementById('fit').onchange = async (e) => {
+      const file = e.target.files[0];
+      const out = document.getElementById('fit-out');
+      const kb = Number(document.getElementById('fit-kb').value);
+      const r = await compressImageToSize(file, kb * 1024, { allowResize: document.getElementById('fit-resize').checked });
+      out.textContent = r.unchanged && r.reached
+        ? `already under ${kb} KB (${file.size} bytes): nothing to do`
+        : `${r.reached ? 'fits' : 'cannot reach'} ${kb} KB: ${file.size} -> ${r.blob.size} bytes, ${r.width} x ${r.height} px` +
+          (r.quality != null ? `, quality ${r.quality.toFixed(2)}` : '');
+      if (!r.unchanged) save(r.blob, 'fit-' + file.name);
     };
 
     document.getElementById('pdf').onchange = async (e) => {

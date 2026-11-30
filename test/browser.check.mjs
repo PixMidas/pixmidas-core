@@ -3,6 +3,8 @@
 // 1. A JPEG with GPS goes through stripImageMetadata: the output has no EXIF.
 // 2. A PDF with a known secret goes through redactPdf: the output has no text
 //    layer, and the redacted area is black.
+// 3. compressImageToSize / growImageToSize respect the byte limit on real
+//    encoders (JPEG, PNG with resize), and grow a small photo without passing it.
 import { chromium } from 'playwright';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -71,7 +73,43 @@ const result = await pg.evaluate(async ({ pdfBytes }) => {
   await p1.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
   const px = cv.getContext('2d').getImageData(300, 40, 1, 1).data;
 
+  // Size limits: a noisy photo compresses badly, which is the hard case.
+  const noisy = (w, h) => {
+    const n = new OffscreenCanvas(w, h);
+    const nctx = n.getContext('2d');
+    const id = nctx.createImageData(w, h);
+    let seed = 7;
+    for (let i = 0; i < id.data.length; i += 4) {
+      for (let k = 0; k < 3; k++) {
+        seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; seed >>>= 0; // xorshift32
+        id.data[i + k] = seed >>> 24;
+      }
+      id.data[i + 3] = 255;
+    }
+    nctx.putImageData(id, 0, 0);
+    return n;
+  };
+  const bigJpeg = await noisy(900, 700).convertToBlob({ type: 'image/jpeg', quality: 0.95 });
+  const fit100 = await core.compressImageToSize(bigJpeg, 100 * 1024);
+  const fitTiny = await core.compressImageToSize(bigJpeg, 30 * 1024);
+  const fitTinyResize = await core.compressImageToSize(bigJpeg, 30 * 1024, { allowResize: true });
+  const bigPng = await noisy(400, 300).convertToBlob({ type: 'image/png' });
+  const pngNoResize = await core.compressImageToSize(bigPng, 60 * 1024);
+  const pngResize = await core.compressImageToSize(bigPng, 60 * 1024, { allowResize: true });
+  const small = await noisy(200, 150).convertToBlob({ type: 'image/jpeg', quality: 0.7 });
+  const grown = await core.growImageToSize(small, small.size * 3);
+  const already = await core.compressImageToSize(small, small.size + 1);
+
   return {
+    sizes: {
+      bigJpeg: bigJpeg.size, fit100: fit100.blob.size, fit100Reached: fit100.reached, fit100Type: fit100.blob.type,
+      fit100Exif: core.jpegHasExif(new Uint8Array(await fit100.blob.arrayBuffer())),
+      bigPng: bigPng.size, pngNoResizeReached: pngNoResize.reached,
+      pngResize: pngResize.blob.size, pngResizeReached: pngResize.reached, pngResizeScale: pngResize.scale, pngResizeType: pngResize.blob.type,
+      small: small.size, grown: grown && grown.blob.size, grownScale: grown && grown.scale,
+      alreadyUnchanged: already.unchanged && already.blob === small,
+      fitTinyReached: fitTiny.reached, fitTiny: fitTiny.blob.size, fitTinyResize: fitTinyResize.blob.size, fitTinyResizeReached: fitTinyResize.reached,
+    },
     photoHadExif: core.jpegHasExif(withExif),
     photoHasExifAfter: core.jpegHasExif(cleanBytes),
     photoType: clean.type,
@@ -93,9 +131,18 @@ const checks = [
   ['redacted PDF has no text at all', result.outText.trim() === ''],
   ['page size preserved (595 x 842)', result.pageSize[0] === 595 && result.pageSize[1] === 842],
   ['redacted area is black', result.redactedPixel[0] < 40 && result.redactedPixel[1] < 40 && result.redactedPixel[2] < 40],
+  ['photo compressed to <= 100 KB by quality alone', result.sizes.fit100Reached && result.sizes.fit100 <= 100 * 1024 && result.sizes.bigJpeg > 100 * 1024],
+  ['30 KB out of reach by quality: reported, smallest returned', result.sizes.fitTinyReached === false && result.sizes.fitTiny > 30 * 1024],
+  ['30 KB reached with allowResize', result.sizes.fitTinyResizeReached && result.sizes.fitTinyResize <= 30 * 1024],
+  ['compressed photo is a JPEG with no EXIF', result.sizes.fit100Type === 'image/jpeg' && result.sizes.fit100Exif === false],
+  ['PNG over the limit is not reached without allowResize', result.sizes.pngNoResizeReached === false],
+  ['PNG fits <= 60 KB with allowResize', result.sizes.pngResizeReached && result.sizes.pngResize <= 60 * 1024 && result.sizes.pngResizeScale < 1 && result.sizes.pngResizeType === 'image/png'],
+  ['photo grown, bigger than input and <= limit', result.sizes.grown > result.sizes.small && result.sizes.grown <= result.sizes.small * 3],
+  ['file that already fits is returned unchanged', result.sizes.alreadyUnchanged === true],
   ['no page errors', errors.length === 0],
 ];
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 if (errors.length) console.log(errors);
+console.log(result.sizes);
 process.exit(failed ? 1 : 0);

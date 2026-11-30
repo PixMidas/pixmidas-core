@@ -8,6 +8,8 @@
 // Browser only (needs createImageBitmap or Image, and a canvas).
 // Extracted from the PixMidas EXIF remover.
 
+import { decode, makeCanvas, encode, release, outputType } from './canvas.js';
+
 const QUALITY = { 'image/jpeg': 0.95, 'image/webp': 0.92 };
 
 /**
@@ -16,44 +18,12 @@ const QUALITY = { 'image/jpeg': 0.95, 'image/webp': 0.92 };
  * @returns {Promise<Blob>} a new image with no metadata
  */
 export async function stripImageMetadata(file, opts = {}) {
-  const src = file.type;
-  const type = opts.type || (src === 'image/png' || src === 'image/webp' ? src : 'image/jpeg');
+  const type = opts.type || outputType(file.type);
   const quality = opts.quality ?? QUALITY[type];
 
   const bitmap = await decode(file);
   const canvas = makeCanvas(bitmap.width, bitmap.height);
   canvas.getContext('2d').drawImage(bitmap, 0, 0);
-  if (typeof bitmap.close === 'function') bitmap.close();
+  release(bitmap);
   return encode(canvas, type, quality);
-}
-
-async function decode(file) {
-  if (typeof createImageBitmap === 'function') {
-    // "from-image" applies the EXIF orientation, like an <img> element does.
-    return createImageBitmap(file, { imageOrientation: 'from-image' });
-  }
-  const url = URL.createObjectURL(file);
-  try {
-    const img = new Image();
-    img.src = url;
-    await img.decode();
-    return img;
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
-
-function makeCanvas(w, h) {
-  if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(w, h);
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  return c;
-}
-
-function encode(canvas, type, quality) {
-  if (typeof canvas.convertToBlob === 'function') return canvas.convertToBlob({ type, quality });
-  return new Promise((resolve, reject) =>
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Encoding failed'))), type, quality),
-  );
 }

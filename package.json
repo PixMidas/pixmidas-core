@@ -1,15 +1,17 @@
 {
   "name": "pixmidas-core",
-  "version": "0.1.0",
-  "description": "In-browser photo and document privacy: strip photo metadata, erase GPS, burn in redactions, watermark copies. No uploads, no dependencies.",
+  "version": "1.0.0",
+  "description": "In-browser photo and document privacy: strip photo metadata, erase GPS, burn in redactions, watermark copies, fit photos under a size limit. No uploads, no dependencies.",
   "type": "module",
   "main": "src/index.js",
   "exports": {
     ".": "./src/index.js",
     "./exif": "./src/exif.js",
     "./strip": "./src/strip.js",
+    "./compress": "./src/compress.js",
     "./redact": "./src/redact.js",
-    "./watermark": "./src/watermark.js"
+    "./watermark": "./src/watermark.js",
+    "./package.json": "./package.json"
   },
   "files": [
     "src"
@@ -27,16 +29,25 @@
     "watermark",
     "privacy",
     "client-side",
-    "browser"
+    "browser",
+    "image-compression",
+    "file-size"
   ],
   "homepage": "https://www.pixmidas.com",
   "license": "MIT",
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   },
   "sideEffects": false,
   "devDependencies": {
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^4.10.38"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/PixMidas/pixmidas-core.git"
+  },
+  "bugs": {
+    "url": "https://github.com/PixMidas/pixmidas-core/issues"
   }
 }
